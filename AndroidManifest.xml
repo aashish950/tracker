@@ -1,0 +1,151 @@
+package com.expensetracker;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import java.util.*;
+
+public class DB extends SQLiteOpenHelper {
+
+    static final String DB_NAME = "expense_tracker.db";
+    static final int VERSION = 1;
+
+    public DB(Context ctx) { super(ctx, DB_NAME, null, VERSION); }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE transactions (" +
+            "id TEXT PRIMARY KEY," +
+            "date TEXT," +
+            "amount REAL," +
+            "type TEXT," +
+            "merchant TEXT," +
+            "category TEXT," +
+            "bank TEXT," +
+            "balance REAL," +
+            "upi_ref TEXT," +
+            "raw_sms TEXT," +
+            "created_at INTEGER DEFAULT (strftime('%s','now'))" +
+        ")");
+        db.execSQL("CREATE INDEX idx_date ON transactions(date)");
+        db.execSQL("CREATE INDEX idx_category ON transactions(category)");
+    }
+
+    @Override public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        db.execSQL("DROP TABLE IF EXISTS transactions");
+        onCreate(db);
+    }
+
+    public void insertTxn(Map<String,Object> t) {
+        ContentValues v = new ContentValues();
+        v.put("id",       String.valueOf(t.get("id")));
+        v.put("date",     String.valueOf(t.get("date")));
+        v.put("amount",   (double) t.getOrDefault("amount", 0.0));
+        v.put("type",     String.valueOf(t.getOrDefault("type","debit")));
+        v.put("merchant", String.valueOf(t.getOrDefault("merchant","Unknown")));
+        v.put("category", String.valueOf(t.getOrDefault("category","Other")));
+        v.put("bank",     String.valueOf(t.getOrDefault("bank","Bank")));
+        if (t.get("balance") != null) v.put("balance", (double) t.get("balance"));
+        if (t.get("upiRef") != null)  v.put("upi_ref", String.valueOf(t.get("upiRef")));
+        if (t.get("rawSms") != null)  v.put("raw_sms", String.valueOf(t.get("rawSms")));
+        getWritableDatabase().insertWithOnConflict("transactions", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    public void updateCategory(String id, String category) {
+        ContentValues v = new ContentValues();
+        v.put("category", category);
+        getWritableDatabase().update("transactions", v, "id=?", new String[]{id});
+    }
+
+    public void deleteTxn(String id) {
+        getWritableDatabase().delete("transactions", "id=?", new String[]{id});
+    }
+
+    public Set<String> getExistingIds() {
+        Set<String> ids = new HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM transactions", null)) {
+            while (c.moveToNext()) ids.add(c.getString(0));
+        }
+        return ids;
+    }
+
+    public List<String> getMonths() {
+        List<String> months = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT DISTINCT substr(date,1,7) as m FROM transactions ORDER BY m DESC", null)) {
+            while (c.moveToNext()) months.add(c.getString(0));
+        }
+        return months;
+    }
+
+    public Map<String,Object> getMonthStats(String month) {
+        Map<String,Object> stats = new HashMap<>();
+        String sel = month.isEmpty() ? "1=1" : "substr(date,1,7)=?";
+        String[] args = month.isEmpty() ? new String[]{} : new String[]{month};
+
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT SUM(CASE WHEN type='debit' THEN amount ELSE 0 END) as spent," +
+            "SUM(CASE WHEN type='credit' THEN amount ELSE 0 END) as recv," +
+            "COUNT(*) as cnt FROM transactions WHERE " + sel, args)) {
+            if (c.moveToFirst()) {
+                stats.put("spent",    c.isNull(0) ? 0.0 : c.getDouble(0));
+                stats.put("received", c.isNull(1) ? 0.0 : c.getDouble(1));
+                stats.put("count",    c.getInt(2));
+            }
+        }
+
+        Map<String,Double> byCat = new LinkedHashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT category, SUM(amount) FROM transactions WHERE type='debit' AND " + sel +
+            " GROUP BY category ORDER BY SUM(amount) DESC", args)) {
+            while (c.moveToNext()) byCat.put(c.getString(0), c.getDouble(1));
+        }
+        stats.put("byCategory", byCat);
+        return stats;
+    }
+
+    public List<Map<String,Object>> getTransactions(String month, String category, String type, String search, int limit) {
+        List<Map<String,Object>> result = new ArrayList<>();
+        StringBuilder where = new StringBuilder("1=1");
+        List<String> args = new ArrayList<>();
+
+        if (!month.isEmpty())    { where.append(" AND substr(date,1,7)=?"); args.add(month); }
+        if (!"All".equals(category) && !category.isEmpty()) { where.append(" AND category=?"); args.add(category); }
+        if (!"all".equals(type) && !type.isEmpty())         { where.append(" AND type=?"); args.add(type); }
+        if (!search.isEmpty()) {
+            where.append(" AND (merchant LIKE ? OR bank LIKE ? OR category LIKE ?)");
+            String q = "%" + search + "%";
+            args.add(q); args.add(q); args.add(q);
+        }
+
+        String limitClause = limit > 0 ? " LIMIT " + limit : "";
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT id,date,amount,type,merchant,category,bank,balance,upi_ref,raw_sms " +
+            "FROM transactions WHERE " + where + " ORDER BY date DESC, created_at DESC" + limitClause,
+            args.toArray(new String[0]))) {
+            while (c.moveToNext()) {
+                Map<String,Object> t = new LinkedHashMap<>();
+                t.put("id",       c.getString(0));
+                t.put("date",     c.getString(1));
+                t.put("amount",   c.getDouble(2));
+                t.put("type",     c.getString(3));
+                t.put("merchant", c.getString(4));
+                t.put("category", c.getString(5));
+                t.put("bank",     c.getString(6));
+                t.put("balance",  c.isNull(7) ? null : c.getDouble(7));
+                t.put("upiRef",   c.isNull(8) ? null : c.getString(8));
+                t.put("rawSms",   c.isNull(9) ? ""   : c.getString(9));
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    public long getTotalCount() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM transactions", null)) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+}

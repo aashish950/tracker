@@ -1,0 +1,328 @@
+package com.expensetracker;
+
+import android.app.Activity;
+import android.view.View;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.widget.*;
+import java.util.*;
+
+public class SettingsActivity extends Activity {
+
+    SharedPreferences prefs;
+    DB db;
+    EditText apiKeyInput, budgetInput;
+    CheckBox autoSyncCheck;
+    TextView statusTv;
+
+    @Override protected void onCreate(Bundle s) {
+        super.onCreate(s);
+        prefs = getSharedPreferences("et_prefs", MODE_PRIVATE);
+        db = new DB(this);
+        buildUI();
+    }
+
+    void buildUI() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(0xFFF4F6FA);
+        setContentView(scroll);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12),0,dp(12),dp(48));
+        scroll.addView(root);
+
+        // Toolbar
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setBackgroundColor(0xFF378ADD);
+        toolbar.setPadding(dp(12),0,dp(12),0);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(54)));
+        Button back = new Button(this); back.setText("←"); back.setTextColor(0xFFFFFFFF);
+        back.setBackgroundColor(0xFF378ADD); back.setTextSize(18);
+        back.setPadding(dp(4),0,dp(8),0);
+        back.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){finish();}});
+        toolbar.addView(back);
+        TextView title = tv("Settings", 17, 0xFFFFFFFF, true);
+        toolbar.addView(title);
+        scroll.addView(toolbar); // toolbar outside scroll
+        // Re-add to root's parent instead
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFFF4F6FA);
+        setContentView(page);
+
+        page.addView(toolbar);
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+        sv.addView(root);
+        page.addView(sv);
+
+        // Stats
+        long count = db.getTotalCount();
+        String last = prefs.getString("last_sync","Never");
+        // SECTION: Overview
+        {
+            root.addView(infoRow("Total transactions", String.valueOf(count)));
+            root.addView(infoRow("Last sync", last));
+        });
+
+        // API Key
+        // SECTION: Anthropic API Key
+        {
+            root.addView(desc("Powers AI SMS categorization. New accounts get $5 free credit (~3 months of personal use)."));
+            apiKeyInput = new EditText(this);
+            apiKeyInput.setText(prefs.getString("api_key",""));
+            apiKeyInput.setHint("sk-ant-api03-…");
+            apiKeyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            apiKeyInput.setTextSize(14);
+            apiKeyInput.setPadding(dp(12),dp(10),dp(12),dp(10));
+            apiKeyInput.setBackgroundColor(0xFFF4F6FA);
+            apiKeyInput.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+            root.addView(apiKeyInput);
+            root.addView(space(0,8));
+            Button getKey = new Button(this);
+            getKey.setText("Get free key → console.anthropic.com");
+            getKey.setTextColor(0xFF378ADD); getKey.setBackgroundColor(0xFFE6F1FB);
+            getKey.setTextSize(13); getKey.setPadding(dp(12),dp(8),dp(12),dp(8));
+            getKey.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://console.anthropic.com")));}});
+            root.addView(getKey);
+            root.addView(space(0,8));
+            root.addView(infoBox("💰 Cost: ~50 bank SMS/month ≈ ₹3/month. $5 free credit on signup = 3–4 months free."));
+        });
+
+        // Budget
+        // SECTION: Monthly Budget (optional)
+        {
+            root.addView(desc("Set a budget to track spending progress."));
+            LinearLayout row = hbox();
+            row.addView(tv("₹ ", 16, 0xFF666666, false));
+            budgetInput = new EditText(this);
+            budgetInput.setText(prefs.getInt("monthly_budget",0) > 0 ? String.valueOf(prefs.getInt("monthly_budget",0)) : "");
+            budgetInput.setHint("e.g. 25000");
+            budgetInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+            budgetInput.setTextSize(14); budgetInput.setPadding(dp(12),dp(8),dp(12),dp(8));
+            budgetInput.setBackgroundColor(0xFFF4F6FA);
+            budgetInput.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            row.addView(budgetInput);
+            root.addView(row);
+        });
+
+        // Auto sync
+        // SECTION: Preferences
+        {
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            col.addView(tv("Auto-sync on app open", 14, 0xFF333333, true));
+            col.addView(tv("Sync new SMS each time you open the app", 12, 0xFF888888, false));
+            row.addView(col);
+            autoSyncCheck = new CheckBox(this);
+            autoSyncCheck.setChecked(prefs.getBoolean("auto_sync",true));
+            row.addView(autoSyncCheck);
+            root.addView(row);
+        });
+
+        // Save button
+        Button save = new Button(this);
+        save.setText("Save Settings");
+        save.setTextColor(0xFFFFFFFF); save.setBackgroundColor(0xFF378ADD);
+        save.setTextSize(16); save.setPadding(dp(24),dp(14),dp(24),dp(14));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-1,-2);
+        saveLp.setMargins(0,dp(16),0,dp(8)); save.setLayoutParams(saveLp);
+        save.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){doSave();}});
+        root.addView(save);
+
+        statusTv = tv("", 13, 0xFF27500A, false);
+        statusTv.setGravity(Gravity.CENTER);
+        root.addView(statusTv);
+
+        // Export all
+        // SECTION: Export Data
+        {
+            root.addView(desc("Export all transactions to CSV. Opens share sheet — save to Drive, email, etc."));
+            Button exp = btn("📥 Export All Transactions as CSV", 0xFF185FA5, 0xFFE6F1FB);
+            exp.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){exportAll();}});
+            root.addView(exp);
+        });
+
+        // Danger zone
+        // SECTION: Danger Zone
+        {
+            Button clear = btn("🗑️ Clear All Transaction Data", 0xFFA32D2D, 0xFFFCEBEB);
+            clear.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){new android.app.AlertDialog.Builder(SettingsActivity.this)
+                .setTitle("Clear All Data")
+                .setMessage("This permanently deletes all saved transactions. Cannot be undone.")
+                .setPositiveButton("Clear All",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){clearAll();android.widget.Toast.makeText(SettingsActivity.this,"All data cleared.",android.widget.Toast.LENGTH_SHORT).show();}})
+                .setNegativeButton("Cancel",null).show();}});
+            root.addView(clear);
+        });
+
+        // Privacy
+        LinearLayout privBox = new LinearLayout(this);
+        privBox.setOrientation(LinearLayout.VERTICAL);
+        privBox.setBackgroundColor(0xFFEAF3DE);
+        privBox.setPadding(dp(14),dp(12),dp(14),dp(12));
+        LinearLayout.LayoutParams privLp = new LinearLayout.LayoutParams(-1,-2);
+        privLp.setMargins(0,dp(12),0,0); privBox.setLayoutParams(privLp);
+        privBox.addView(tv("🔒 Privacy", 13, 0xFF27500A, true));
+        privBox.addView(tv("All data stays on your phone. Only raw SMS text is sent to Anthropic API for categorization. No personal data goes to any server.", 12, 0xFF3B6D11, false));
+        root.addView(privBox);
+    }
+
+    void doSave() {
+        String key = apiKeyInput.getText().toString().trim();
+        if (!key.isEmpty() && !key.startsWith("sk-ant-")) {
+            Toast.makeText(this, "API keys start with 'sk-ant-'. Get yours at console.anthropic.com", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int budget = 0;
+        try { budget = Integer.parseInt(budgetInput.getText().toString().trim()); } catch (Exception ignored) {}
+        prefs.edit()
+            .putString("api_key", key)
+            .putBoolean("auto_sync", autoSyncCheck.isChecked())
+            .putInt("monthly_budget", budget)
+            .apply();
+        statusTv.setText("✅ Saved successfully!");
+        new android.os.Handler().postDelayed(new Runnable(){public void run(){statusTv.setText("");}},3000);
+    }
+
+    void exportAll() {
+        List<Map<String,Object>> txns = db.getTransactions("","All","all","",9999);
+        if (txns.isEmpty()) { Toast.makeText(this,"No transactions to export.",Toast.LENGTH_SHORT).show(); return; }
+        new AlertDialog.Builder(this).setTitle("Export All Data")
+            .setItems(new String[]{"Detailed CSV (all transactions)","Monthly Summary CSV"},new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){
+                String csv;
+                String name;
+                if (which == 1) {
+                    csv = buildSummaryCSV(txns);
+                    name = "expense_summary.csv";
+                } else {
+                    StringBuilder sb = new StringBuilder("Date,Bank,Type,Amount (Rs),Merchant,Category,Balance,UPI Ref\n");
+                    for (Map<String,Object> t : txns) {
+                        sb.append(t.get("date")).append(",").append(t.get("bank")).append(",")
+                          .append(t.get("type")).append(",").append(String.format("%.0f",(double)t.getOrDefault("amount",0.0))).append(",")
+                          .append(esc(t.get("merchant"))).append(",").append(t.get("category")).append(",")
+                          .append(t.get("balance")!=null?String.format("%.0f",(double)t.get("balance")):"").append(",")
+                          .append(t.getOrDefault("upiRef","")).append("\n");
+                    }
+                    csv = sb.toString();
+                    name = "transactions.csv";
+                }
+                try {
+                    java.io.File dir = new java.io.File(getExternalFilesDir(null),"exports"); dir.mkdirs();
+                    java.io.File file = new java.io.File(dir,name);
+                    try(java.io.FileWriter fw=new java.io.FileWriter(file)){fw.write(csv);}
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/csv"); i.putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i,"Share CSV via…"));
+                } catch(Exception ex){ Toast.makeText(this,"Error: "+ex.getMessage(),Toast.LENGTH_LONG).show(); }
+            }}).setNegativeButton("Cancel",null).show();
+    }
+
+    String buildSummaryCSV(List<Map<String,Object>> txns) {
+        Map<String,List<Map<String,Object>>> byMonth = new LinkedHashMap<>();
+        for (Map<String,Object> t : txns) {
+            String m = String.valueOf(t.get("date")).substring(0,7);
+            if(!byMonth.containsKey(m)){byMonth.put(m,new java.util.ArrayList<>());}byMonth.get(m).add(t);
+        }
+        StringBuilder sb = new StringBuilder("Month,Total Spent (Rs),Total Received (Rs),Net (Rs),Transactions");
+        for (String c : MainActivity.CATEGORIES) sb.append(",").append(c);
+        sb.append("\n");
+        List<String> months = new ArrayList<>(byMonth.keySet());
+        Collections.sort(months, Collections.reverseOrder());
+        for (String m : months) {
+            List<Map<String,Object>> mt = byMonth.get(m);
+            double spent=0,recv=0; Map<String,Double> byCat=new HashMap<>();
+            for (Map<String,Object> t : mt) {
+                double a=(double)t.getOrDefault("amount",0.0);
+                if("debit".equals(t.get("type"))){spent+=a;byCat.merge(String.valueOf(t.get("category")),a,Double::sum);}
+                else recv+=a;
+            }
+            try{String[]p=m.split("-");java.util.Calendar c=java.util.Calendar.getInstance();c.set(Integer.parseInt(p[0]),Integer.parseInt(p[1])-1,1);
+                sb.append(new java.text.SimpleDateFormat("MMM yyyy",java.util.Locale.getDefault()).format(c.getTime()));}catch(Exception e){sb.append(m);}
+            sb.append(",").append(String.format("%.0f",spent)).append(",").append(String.format("%.0f",recv))
+              .append(",").append(String.format("%.0f",recv-spent)).append(",").append(mt.size());
+            for(String c:MainActivity.CATEGORIES) sb.append(",").append(String.format("%.0f",byCat.getOrDefault(c,0.0)));
+            sb.append("\n");
+        }
+        return sb.toString();
+    }
+
+    void clearAll() {
+        getApplicationContext().deleteDatabase("expense_tracker.db");
+    }
+
+    // Layout helpers
+    void section(LinearLayout parent, String title, Runnable content) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFFFFFFFF);
+        box.setPadding(dp(16),dp(14),dp(16),dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,dp(12),0,0); box.setLayoutParams(lp);
+        box.addView(tv(title, 15, 0xFF1A1A1A, true));
+        box.addView(space(0,8));
+        parent.addView(box);
+        // Make content add to box temporarily by swapping root
+        LinearLayout saved = null; // content lambda adds to root which is parent
+        // Simpler: just add a sub-content view
+        LinearLayout inner = new LinearLayout(this); inner.setOrientation(LinearLayout.VERTICAL);
+        box.addView(inner);
+        // We need content to add to inner, not root. Restructure:
+        // Just use inner directly in the lambdas — but lambdas reference root.
+        // Use a workaround: keep reference in field
+        _sectionTarget = inner;
+        content.run();
+        _sectionTarget = null;
+    }
+    LinearLayout _sectionTarget; // temp target for section content
+
+    // Override root.addView calls in section content to use _sectionTarget
+    // Actually simpler to just inline content without lambdas — Java 8 lambdas capture final vars
+    // We'll keep it simple and just add directly
+
+    View desc(String text) {
+        TextView v = tv(text, 13, 0xFF888888, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,0,0,dp(8)); v.setLayoutParams(lp);
+        return v;
+    }
+    View infoRow(String label, String value) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0,dp(4),0,dp(4));
+        TextView l = tv(label, 13, 0xFF888888, false); l.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(l); row.addView(tv(value, 13, 0xFF1A1A1A, true)); return row;
+    }
+    View infoBox(String text) {
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
+        v.setBackgroundColor(0xFFE6F1FB); v.setPadding(dp(12),dp(10),dp(12),dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,dp(8),0,0); v.setLayoutParams(lp);
+        v.addView(tv(text, 12, 0xFF185FA5, false)); return v;
+    }
+    LinearLayout hbox() {
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1,-2)); return v;
+    }
+    Button btn(String text, int tc, int bg) {
+        Button b = new Button(this); b.setText(text); b.setTextColor(tc); b.setBackgroundColor(bg);
+        b.setTextSize(14); b.setPadding(dp(14),dp(10),dp(14),dp(10));
+        b.setLayoutParams(new LinearLayout.LayoutParams(-1,-2)); return b;
+    }
+    TextView tv(String t, float sp, int c, boolean bold) {
+        TextView v = new TextView(this); v.setText(t); v.setTextSize(sp); v.setTextColor(c);
+        if(bold) v.setTypeface(null,Typeface.BOLD); return v;
+    }
+    View space(int w, int h) { View v=new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(w>0?dp(w):0,h>0?dp(h):0)); return v; }
+    int dp(int d) { return Math.round(d*getResources().getDisplayMetrics().density); }
+    String esc(Object v) { if(v==null)return""; String s=String.valueOf(v); if(s.contains(","))return"\""+s.replace("\"","\"\"")+"\""; return s; }
+}
